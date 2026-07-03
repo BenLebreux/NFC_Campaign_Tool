@@ -1,0 +1,19 @@
+---
+services:
+  syncthing:
+    image: lscr.io/linuxserver/syncthing:latest
+    container_name: syncthing
+    hostname: bazzite-laptop
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Etc/UTC
+    volumes:
+      # This maps your local DND folder directly into the container so Syncthing can read/write to it
+      - /home/blebreux/Documents/DND/DND Campaign Notes:/config
+    ports:
+      - 8384:8384 # Web UI
+      - 22000:22000/tcp # TCP file transfers
+      - 22000:22000/udp # QUIC file transfers
+      - 21027:21027/udp # Local discovery
+    restart: unless-stopped
