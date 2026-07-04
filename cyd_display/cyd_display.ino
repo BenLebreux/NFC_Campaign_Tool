@@ -203,6 +203,10 @@ void setup() {
   pinMode(BUTTON_PIN, INPUT_PULLUP);
   pinMode(ROTARY_SW_PIN, INPUT_PULLUP);
 
+  // 5. Setup Touch Calibration
+  uint16_t calData[5] = { 280, 3600, 380, 3600, 6 };
+  tft.setTouch(calData);
+
   lastActivityTime = millis();
 
   // Initial draw
@@ -273,6 +277,48 @@ void loop() {
       scroll_y = -600;
 
     drawViewport();
+  }
+
+  // Check touch screen for scrolling and tap-to-reset (header tap)
+  uint16_t t_x = 0, t_y = 0;
+  bool pressed = tft.getTouch(&t_x, &t_y);
+  static bool lastPressed = false;
+  static uint16_t lastTouchY = 0;
+
+  if (pressed) {
+    activityDetected = true;
+
+    // Wake up screen if off
+    if (!backlightOn) {
+      digitalWrite(21, HIGH);
+      backlightOn = true;
+      lastPressed = true;
+      lastTouchY = t_y;
+      delay(50); // Small debounce
+    } else {
+      // If we touch the header area (y < 50), trigger reset/click
+      if (!lastPressed && t_y < 50) {
+        Serial.println("CLICK");
+        delay(200); // Debounce
+      } else {
+        // Handle dragging/scrolling
+        if (lastPressed) {
+          int diff = (int)t_y - (int)lastTouchY;
+          if (abs(diff) > 2) { // Deadzone
+            scroll_y += diff;
+            if (scroll_y > 0)
+              scroll_y = 0;
+            if (scroll_y < -600)
+              scroll_y = -600;
+            drawViewport();
+            lastTouchY = t_y;
+          }
+        }
+      }
+      lastPressed = true;
+    }
+  } else {
+    lastPressed = false;
   }
 
   // Check CYD BOOT button (GPIO 0) or Rotary Encoder Switch (GPIO 35) for clicks
