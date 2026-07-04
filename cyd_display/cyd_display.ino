@@ -1,16 +1,16 @@
-#include <TFT_eSPI.h>
-#include <SPI.h>
 #include <ESP32Encoder.h>
+#include <SPI.h>
+#include <TFT_eSPI.h>
 
-// Include the Adafruit FreeFonts (TFT_eSPI automatically includes these via TFT_eSPI.h)
-// No manual includes needed.
+// Include the Adafruit FreeFonts (TFT_eSPI automatically includes these via
+// TFT_eSPI.h) No manual includes needed.
 
 // ==============================================================================
 // CONFIGURATION
 // ==============================================================================
 #define ENCODER_CLK 22
-#define ENCODER_DT  27
-#define BUTTON_PIN  0 // CYD built-in BOOT button
+#define ENCODER_DT 27
+#define BUTTON_PIN 0 // CYD built-in BOOT button
 
 // CYD Hardware Revision BGR Fix
 // Set this to 1 if Red and Blue are swapped (e.g., Parchment looks Blue)
@@ -18,22 +18,23 @@
 
 TFT_eSPI tft = TFT_eSPI();
 #if SWAP_BGR
-  #define C565(r, g, b) tft.color565(b, g, r)
+#define C565(r, g, b) tft.color565(b, g, r)
 #else
-  #define C565(r, g, b) tft.color565(r, g, b)
+#define C565(r, g, b) tft.color565(r, g, b)
 #endif
 
 // Theme Colors (Classic Parchment Monster Manual)
 #define COLOR_PARCHMENT C565(245, 229, 192)
-#define COLOR_INK       C565(40, 25, 20)
-#define COLOR_CRIMSON   C565(139, 0, 0)
-#define COLOR_GOLD      C565(218, 165, 32)
+#define COLOR_INK C565(40, 25, 20)
+#define COLOR_CRIMSON C565(139, 0, 0)
+#define COLOR_GOLD C565(218, 165, 32)
 
-// Sprite Viewport (Width reduced to 220 to provide 10px margins on left/right for borders!)
+// Sprite Viewport (Width reduced to 220 to provide 10px margins on left/right
+// for borders!)
 #define SPRITE_W 220
 #define SPRITE_H 270
 
-TFT_eSprite viewport = TFT_eSprite(&tft); 
+TFT_eSprite viewport = TFT_eSprite(&tft);
 ESP32Encoder encoder;
 
 // ==============================================================================
@@ -42,7 +43,9 @@ ESP32Encoder encoder;
 long lastReportedPos = 0;
 int scroll_y = 0;
 String currentTitle = "D&D Campaign Vault";
-String currentDesc = "\n\n   Awaiting magical linkage...\n\n   Place a miniature upon the\n   scanner to reveal its\n   secrets.";
+String currentDesc =
+    "\n\n   Awaiting magical linkage...\n\n   Place a miniature upon the\n   "
+    "scanner to reveal its\n   secrets.";
 
 // 4-Bit Palette Map
 uint16_t cmap[16];
@@ -54,21 +57,23 @@ String wrapText(String text, int maxWidth) {
   String wrapped = "";
   String currentLine = "";
   String word = "";
-  
+
   int len = text.length();
   for (int i = 0; i <= len; i++) {
     char c = (i < len) ? text.charAt(i) : ' ';
-    
+
     if (c == ' ' || c == '\n' || i == len) {
-      String testLine = currentLine + (currentLine.length() > 0 && word.length() > 0 ? " " : "") + word;
-      
+      String testLine =
+          currentLine +
+          (currentLine.length() > 0 && word.length() > 0 ? " " : "") + word;
+
       if (viewport.textWidth(testLine) > maxWidth && currentLine.length() > 0) {
         wrapped += currentLine + "\n";
         currentLine = word;
       } else {
         currentLine = testLine;
       }
-      
+
       if (c == '\n') {
         wrapped += currentLine + "\n";
         currentLine = "";
@@ -78,7 +83,8 @@ String wrapText(String text, int maxWidth) {
       word += c;
     }
   }
-  if (currentLine.length() > 0) wrapped += currentLine;
+  if (currentLine.length() > 0)
+    wrapped += currentLine;
   return wrapped;
 }
 
@@ -87,39 +93,40 @@ String wrapText(String text, int maxWidth) {
 // ==============================================================================
 void drawStaticUI() {
   // Draw Top Header Background
-  tft.fillRect(0, 0, 240, 50, COLOR_PARCHMENT); 
-  
+  tft.fillRect(0, 0, 240, 50, COLOR_PARCHMENT);
+
   // Fancy double border for Header
   tft.drawRect(2, 2, 236, 46, COLOR_CRIMSON);
   tft.drawRect(3, 3, 234, 44, COLOR_GOLD);
-  
+
   // Header Text
   tft.setFreeFont(&FreeSerif12pt7b);
   tft.setTextColor(COLOR_CRIMSON);
   tft.setTextSize(1);
-  
+
   // Truncate title if it exceeds header width
   String displayTitle = currentTitle;
   int maxWidth = 205; // 236px total width - 15px padding
   if (tft.textWidth(displayTitle) > maxWidth) {
-    while (displayTitle.length() > 0 && tft.textWidth(displayTitle + "...") > maxWidth) {
+    while (displayTitle.length() > 0 &&
+           tft.textWidth(displayTitle + "...") > maxWidth) {
       displayTitle.remove(displayTitle.length() - 1);
     }
     displayTitle += "...";
   }
-  
-  tft.setCursor(15, 32); 
+
+  tft.setCursor(15, 32);
   tft.print(displayTitle);
-  
+
   // Draw the Main Body Background
   tft.fillRect(0, 50, 240, 270, COLOR_PARCHMENT);
-  
+
   // Draw vertical borders OUTSIDE the sprite so they never scroll
   tft.drawLine(2, 50, 2, 320, COLOR_CRIMSON);
   tft.drawLine(3, 50, 3, 320, COLOR_GOLD);
   tft.drawLine(237, 50, 237, 320, COLOR_CRIMSON);
   tft.drawLine(236, 50, 236, 320, COLOR_GOLD);
-  
+
   // Bottom horizontal border
   tft.drawLine(2, 318, 237, 318, COLOR_GOLD);
   tft.drawLine(2, 319, 237, 319, COLOR_CRIMSON);
@@ -127,21 +134,22 @@ void drawStaticUI() {
 
 void drawViewport() {
   // Using 4-bit palette indexes: 0 = PARCHMENT, 1 = INK
-  viewport.fillSprite(0); 
+  viewport.fillSprite(0);
   viewport.setFreeFont(&FreeSerif9pt7b);
   viewport.setTextColor(1);
   viewport.setTextSize(1);
-  
+
   String displayString = currentDesc;
   displayString.replace("|", "\n");
-  
-  // Custom word wrap to prevent splitting words (leaving 10px padding on the right)
+
+  // Custom word wrap to prevent splitting words (leaving 10px padding on the
+  // right)
   displayString = wrapText(displayString, SPRITE_W - 10);
-  
+
   // Base cursor for body text
   viewport.setCursor(5, 20 + scroll_y);
   viewport.print(displayString);
-  
+
   viewport.pushSprite(10, 50);
 }
 
@@ -155,13 +163,14 @@ void setup() {
   pinMode(21, OUTPUT);
   digitalWrite(21, HIGH); // Backlight on
   tft.init();
-  tft.setRotation(0); 
-  
+  tft.setRotation(0);
+
   // 2. Setup Sprite Viewport using 4-bit palette!
-  // This uses only 29KB of RAM and perfectly preserves 16-bit colors without BGR distortion!
+  // This uses only 29KB of RAM and perfectly preserves 16-bit colors without
+  // BGR distortion!
   viewport.setColorDepth(4);
-  void* spritePtr = viewport.createSprite(SPRITE_W, SPRITE_H);
-  
+  void *spritePtr = viewport.createSprite(SPRITE_W, SPRITE_H);
+
   if (spritePtr == nullptr) {
     tft.fillScreen(TFT_BLACK);
     tft.setCursor(10, 50);
@@ -169,25 +178,25 @@ void setup() {
     tft.println("FATAL: RAM limit exceeded even for 4-bit!");
     return;
   }
-  
+
   // Define our 16-color palette
   cmap[0] = COLOR_PARCHMENT;
   cmap[1] = COLOR_INK;
   cmap[2] = COLOR_CRIMSON;
   cmap[3] = COLOR_GOLD;
   viewport.createPalette(cmap, 16);
-  
+
   // Disable native TFT_eSPI wrapping because we wrote our own!
   viewport.setTextWrap(false);
-  
+
   // 3. Setup Hardware Rotary Encoder
   ESP32Encoder::useInternalWeakPullResistors = puType::up;
   encoder.attachHalfQuad(ENCODER_DT, ENCODER_CLK);
   encoder.setCount(0);
-  
+
   // 4. Setup BOOT Button
   pinMode(BUTTON_PIN, INPUT_PULLUP);
-  
+
   // Initial draw
   drawStaticUI();
   drawViewport();
@@ -198,12 +207,13 @@ void loop() {
   if (Serial.available()) {
     String payload = Serial.readStringUntil('\n');
     int sep = payload.indexOf('|');
-    
+
     if (sep != -1) {
       currentTitle = payload.substring(0, sep);
       currentDesc = payload.substring(sep + 1);
-      
-      // Forcefully strip any invisible leading/trailing whitespace or carriage returns!
+
+      // Forcefully strip any invisible leading/trailing whitespace or carriage
+      // returns!
       currentTitle.trim();
       currentDesc.trim();
     } else {
@@ -211,36 +221,38 @@ void loop() {
       currentDesc = payload;
       currentDesc.trim();
     }
-    
+
     // Reset scroll when new card is scanned
-    scroll_y = 0; 
+    scroll_y = 0;
     encoder.setCount(0);
     lastReportedPos = 0;
-    
+
     // Redraw everything in case CYD screen artifacts remain
     drawStaticUI();
     drawViewport();
   }
-  
+
   // Check hardware pulse counter for encoder spins
   long currentCount = encoder.getCount();
   if (currentCount != lastReportedPos) {
     long diff = currentCount - lastReportedPos;
     lastReportedPos = currentCount;
-    
+
     // Adjust scroll offset
     scroll_y += (diff * 20);
-    
+
     // Boundaries
-    if (scroll_y > 0) scroll_y = 0;
-    if (scroll_y < -600) scroll_y = -600; 
-    
+    if (scroll_y > 0)
+      scroll_y = 0;
+    if (scroll_y < -600)
+      scroll_y = -600;
+
     drawViewport();
   }
-  
+
   // Check CYD BOOT button (GPIO 0) for clicks
   if (digitalRead(BUTTON_PIN) == LOW) {
-    delay(200); 
+    delay(200);
     if (digitalRead(BUTTON_PIN) == LOW) {
       Serial.println("CLICK");
     }
