@@ -11,6 +11,7 @@
 #define ENCODER_CLK 22
 #define ENCODER_DT 27
 #define BUTTON_PIN 0 // CYD built-in BOOT button
+#define ROTARY_SW_PIN 35 // Rotary Encoder Switch Pin (CN2 JST Port)
 
 // CYD Hardware Revision BGR Fix
 // Set this to 1 if Red and Blue are swapped (e.g., Parchment looks Blue)
@@ -46,6 +47,10 @@ String currentTitle = "D&D Campaign Vault";
 String currentDesc =
     "\n\n   Awaiting magical linkage...\n\n   Place a miniature upon the\n   "
     "scanner to reveal its\n   secrets.";
+
+bool backlightOn = true;
+unsigned long lastActivityTime = 0;
+const unsigned long INACTIVITY_TIMEOUT = 15000; // 15 seconds of inactivity before turning off backlight
 
 // 4-Bit Palette Map
 uint16_t cmap[16];
@@ -194,8 +199,11 @@ void setup() {
   encoder.attachHalfQuad(ENCODER_DT, ENCODER_CLK);
   encoder.setCount(0);
 
-  // 4. Setup BOOT Button
+  // 4. Setup BOOT Button & Rotary Switch Button
   pinMode(BUTTON_PIN, INPUT_PULLUP);
+  pinMode(ROTARY_SW_PIN, INPUT_PULLUP);
+
+  lastActivityTime = millis();
 
   // Initial draw
   drawStaticUI();
@@ -203,9 +211,19 @@ void setup() {
 }
 
 void loop() {
+  bool activityDetected = false;
+
   // Check for new incoming statblocks over USB Serial
   if (Serial.available()) {
     String payload = Serial.readStringUntil('\n');
+    activityDetected = true;
+
+    // Wake up if screen is off
+    if (!backlightOn) {
+      digitalWrite(21, HIGH);
+      backlightOn = true;
+    }
+
     int sep = payload.indexOf('|');
 
     if (sep != -1) {
@@ -222,7 +240,7 @@ void loop() {
       currentDesc.trim();
     }
 
-    // Reset scroll when new card is scanned
+    // Reset scroll when new card is scanned or reset
     scroll_y = 0;
     encoder.setCount(0);
     lastReportedPos = 0;
@@ -237,6 +255,13 @@ void loop() {
   if (currentCount != lastReportedPos) {
     long diff = currentCount - lastReportedPos;
     lastReportedPos = currentCount;
+    activityDetected = true;
+
+    // Wake up if screen is off
+    if (!backlightOn) {
+      digitalWrite(21, HIGH);
+      backlightOn = true;
+    }
 
     // Adjust scroll offset
     scroll_y += (diff * 20);
@@ -250,11 +275,30 @@ void loop() {
     drawViewport();
   }
 
-  // Check CYD BOOT button (GPIO 0) for clicks
-  if (digitalRead(BUTTON_PIN) == LOW) {
-    delay(200);
-    if (digitalRead(BUTTON_PIN) == LOW) {
+  // Check CYD BOOT button (GPIO 0) or Rotary Encoder Switch (GPIO 35) for clicks
+  if (digitalRead(BUTTON_PIN) == LOW || digitalRead(ROTARY_SW_PIN) == LOW) {
+    delay(200); // Debounce
+    if (digitalRead(BUTTON_PIN) == LOW || digitalRead(ROTARY_SW_PIN) == LOW) {
+      activityDetected = true;
+
+      // Wake up screen if off
+      if (!backlightOn) {
+        digitalWrite(21, HIGH);
+        backlightOn = true;
+      }
+
       Serial.println("CLICK");
     }
+  }
+
+  // Update activity timer
+  if (activityDetected) {
+    lastActivityTime = millis();
+  }
+
+  // Check for inactivity timeout
+  if (backlightOn && (millis() - lastActivityTime > INACTIVITY_TIMEOUT)) {
+    digitalWrite(21, LOW); // Turn off backlight to save power
+    backlightOn = false;
   }
 }

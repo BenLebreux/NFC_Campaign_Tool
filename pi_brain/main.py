@@ -180,30 +180,101 @@ if not os.path.exists(VAULT_DIR):
     os.makedirs(VAULT_DIR)
 
 # ==============================================================================
+# SCAN HISTORY & ANIMATIONS
+# ==============================================================================
+scan_history_names = []
+
+def add_to_history(name):
+    """Adds a name to the scan history, maintaining unique items and a max length of 5."""
+    if name in scan_history_names:
+        scan_history_names.remove(name)
+    scan_history_names.append(name)
+    if len(scan_history_names) > 5:
+        scan_history_names.pop(0)
+
+def send_splash_screen():
+    """Sends the splash/waiting screen along with the last 5 scans to the CYD."""
+    history_str = "\n\n   --- Scan History ---\n"
+    if not scan_history_names:
+        history_str += "   No recent scans."
+    else:
+        for i, name in enumerate(reversed(scan_history_names)):
+            history_str += f"   {i+1}. {name}\n"
+            
+    payload = f"D&D Campaign Vault|   Awaiting scan...\n{history_str}\n"
+    ser.write(payload.encode('utf-8'))
+
+def run_loading_animation():
+    """Runs a smooth 1-1.2 second loading ring (blue at 80% brightness) followed by a gentle pulse."""
+    # 80% brightness blue color
+    blue_color = Color(0, 0, 204)
+    
+    # 1. Smooth loading bar filling ring in ~1.1s (24 steps, ~45ms per step)
+    for i in range(LED_COUNT):
+        strip.setPixelColor(i, blue_color)
+        strip.show()
+        time.sleep(1.1 / LED_COUNT)
+        
+    # 2. Gently pulse once (fade down, fade up, fade out)
+    # Fade down to ~20%
+    for b in range(204, 50, -10):
+        for i in range(LED_COUNT):
+            strip.setPixelColor(i, Color(0, 0, b))
+        strip.show()
+        time.sleep(0.015)
+        
+    # Fade up to 100%
+    for b in range(50, 256, 10):
+        for i in range(LED_COUNT):
+            strip.setPixelColor(i, Color(0, 0, b))
+        strip.show()
+        time.sleep(0.015)
+        
+    # Fade down to 0%
+    for b in range(255, -1, -15):
+        for i in range(LED_COUNT):
+            strip.setPixelColor(i, Color(0, 0, max(0, b)))
+        strip.show()
+        time.sleep(0.015)
+        
+    # Ensure all LEDs off
+    color_wipe(Color(0, 0, 0))
+
+# ==============================================================================
 # MAIN LOOP
 # ==============================================================================
 print(f"[*] Monitoring Vault: {VAULT_DIR}")
 print("[*] Waiting for NFC Tags...")
-ser.write(b"Brain connected! Waiting for scan...\n")
+
+# Send initial splash screen instead of plain text
+send_splash_screen()
 
 last_uid_str = ""
-empty_read_count = 0
+card_present = False
+no_card_start_time = None
+is_idle = False
 
 try:
     while True:
-        # 1. Listen for CYD Hardware Button (BOOT button)
+        # 1. Listen for CYD Hardware Button (BOOT button or rotary encoder switch)
         if ser.in_waiting > 0:
             incoming = ser.readline().decode('utf-8', errors='ignore').strip()
             if incoming == "CLICK":
-                print("\n[!] CYD Reset Button Pressed!")
+                print("\n[!] CYD Reset/Click Button Pressed!")
                 last_uid_str = ""
-                ser.write(b"Waiting for Scan...\n")
+                send_splash_screen()
+                is_idle = True
+                no_card_start_time = None
+                card_present = False
                 
         # 2. Check NFC Scanner
         scan_result = reader.scan()
         
         # Check if a card is physically present
         if scan_result and len(scan_result) >= 2 and scan_result[1]:
+            card_present = True
+            no_card_start_time = None
+            is_idle = False
             
             # Now extract the true Unique Serial Number!
             id_result = reader.identify()
@@ -217,7 +288,6 @@ try:
                     uid_str = str(uid)
             
             if uid_str != "" and uid_str != last_uid_str:
-                empty_read_count = 0 # Reset the drop counter!
                 print(f"\n[+] Scanned UID: {uid_str}")
                 log_scan(uid_str)
                 
@@ -226,15 +296,12 @@ try:
                 
                 if filepath:
                     print(f"    -> Found matching statblock: {os.path.basename(filepath)}")
-                    color_wipe(Color(0, 255, 0)) # Green for success
-                    
                     lines = parse_statblock(content, filepath)
-                    
+                    entity_name = lines[0]
                 else:
                     print(f"    -> Unknown Miniature! Adding to Ledger.")
-                    color_wipe(Color(0, 0, 255)) # Blue for Capture Mode
                     update_nfc_ledger(uid_str)
-                    
+                    entity_name = f"Unknown ({uid_str.split(':')[-1]})"
                     lines = [
                         "UNKNOWN MINIATURE",
                         "-------------------",
@@ -245,15 +312,30 @@ try:
                         "3. Copy UID to a monster!"
                     ]
                 
-                # Send Data to CYD
+                # Add to history
+                add_to_history(entity_name)
+                
+                # Send Data to CYD (so screen updates immediately)
                 payload = "|".join(lines) + "\n"
                 ser.write(payload.encode('utf-8'))
+                
+                # Run the beautiful loading ring animation (approx 1.8s)
+                run_loading_animation()
                 
                 # Save state so we don't scan this exact same card again until it's removed
                 last_uid_str = uid_str
                 
-                time.sleep(1)
-                color_wipe(Color(0, 0, 0))
+        else:
+            # No card detected
+            if card_present or no_card_start_time is None:
+                card_present = False
+                no_card_start_time = time.time()
+                
+            if not is_idle and (time.time() - no_card_start_time >= 15.0):
+                print("\n[*] 15 seconds of inactivity. Resetting scanner state and showing splash screen.")
+                is_idle = True
+                last_uid_str = ""
+                send_splash_screen()
                 
         time.sleep(0.1)
 
